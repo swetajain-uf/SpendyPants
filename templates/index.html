@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>💸 SpendyPants — Expense Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0f0f13; --surface: #1a1a24; --surface2: #22222f; --border: #2e2e3e;
+    --accent: #7c6fff; --accent2: #ff6b9d; --accent3: #43e8c8;
+    --text: #e8e8f0; --text-muted: #8888a0;
+    --success: #43e8a0; --warning: #ffcc55; --danger: #ff6b6b;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:'Segoe UI',system-ui,sans-serif; min-height:100vh; overflow:hidden; }
+
+  /* Header */
+  .header { background:linear-gradient(135deg,#1a1a30,#12121e); border-bottom:1px solid var(--border); padding:14px 24px; display:flex; align-items:center; justify-content:space-between; z-index:100; }
+  .logo { display:flex; align-items:center; gap:10px; }
+  .logo-icon { font-size:1.8rem; }
+  .logo-text h1 { font-size:1.3rem; font-weight:800; background:linear-gradient(135deg,var(--accent),var(--accent2)); -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
+  .logo-text p { font-size:0.7rem; color:var(--text-muted); }
+  .header-right { display:flex; align-items:center; gap:12px; }
+  .month-selector { display:flex; align-items:center; gap:8px; }
+  .month-selector label { font-size:0.82rem; color:var(--text-muted); }
+  select { background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:7px 12px; border-radius:8px; font-size:0.85rem; cursor:pointer; outline:none; }
+  select:focus { border-color:var(--accent); }
+  .api-badge { font-size:0.7rem; padding:4px 10px; border-radius:12px; font-weight:600; }
+  .api-badge.on { background:rgba(67,232,160,0.15); color:var(--success); border:1px solid rgba(67,232,160,0.3); }
+  .api-badge.off { background:rgba(255,107,107,0.1); color:var(--text-muted); border:1px solid var(--border); }
+
+  /* Layout — resizable sidebar */
+  .layout { display:flex; height:calc(100vh - 58px); overflow:hidden; }
+  .sidebar { width:340px; min-width:220px; max-width:600px; background:var(--surface); border-right:1px solid var(--border); display:flex; flex-direction:column; overflow:hidden; flex-shrink:0; }
+  .sidebar-tabs { display:flex; border-bottom:1px solid var(--border); flex-shrink:0; }
+  .sidebar-tab { flex:1; padding:10px; font-size:0.78rem; font-weight:600; text-align:center; cursor:pointer; color:var(--text-muted); border-bottom:2px solid transparent; transition:all 0.15s; }
+  .sidebar-tab.active { color:var(--accent); border-bottom-color:var(--accent); background:rgba(124,111,255,0.05); }
+  .sidebar-panel { display:none; flex-direction:column; gap:16px; padding:18px; overflow-y:auto; flex:1; }
+  .sidebar-panel.active { display:flex; }
+
+  /* Resize handle */
+  .resize-handle { width:5px; background:transparent; cursor:col-resize; flex-shrink:0; position:relative; z-index:10; transition:background 0.15s; }
+  .resize-handle:hover, .resize-handle.dragging { background:var(--accent); }
+
+  .content { flex:1; padding:20px; overflow-y:auto; display:flex; flex-direction:column; gap:20px; min-width:0; }
+
+  /* Cards */
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; }
+  .card-title { font-size:0.75rem; font-weight:600; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin-bottom:10px; }
+
+  /* Totals */
+  .totals-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  .total-card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; position:relative; overflow:hidden; }
+  .total-card::before { content:''; position:absolute; inset:0; opacity:0.06; border-radius:inherit; }
+  .total-card.primary::before { background:var(--accent); }
+  .total-card.secondary::before { background:var(--accent3); }
+  .total-card.tertiary::before { background:var(--accent2); }
+  .total-card .label { font-size:0.72rem; color:var(--text-muted); font-weight:600; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:6px; }
+  .total-card .amount { font-size:1.7rem; font-weight:800; }
+  .total-card.primary .amount { color:var(--accent); }
+  .total-card.secondary .amount { color:var(--accent3); }
+  .total-card.tertiary .amount { color:var(--accent2); }
+
+  /* Upload */
+  .upload-zone { border:2px dashed var(--border); border-radius:10px; padding:16px; text-align:center; cursor:pointer; transition:all 0.2s; }
+  .upload-zone:hover, .upload-zone.drag-over { border-color:var(--accent); background:rgba(124,111,255,0.05); }
+  .upload-zone input { display:none; }
+  .upload-zone p { font-size:0.8rem; color:var(--text-muted); }
+  .upload-zone strong { color:var(--accent); font-size:0.85rem; }
+
+  /* Paste */
+  .paste-area textarea { width:100%; background:var(--surface2); border:1px solid var(--border); border-radius:8px; color:var(--text); padding:10px; font-size:0.78rem; resize:vertical; min-height:80px; font-family:monospace; outline:none; }
+  .paste-area textarea:focus { border-color:var(--accent); }
+  .paste-hint { font-size:0.72rem; color:var(--text-muted); margin-top:5px; line-height:1.5; }
+
+  /* Buttons */
+  .btn { padding:8px 16px; border-radius:8px; border:none; cursor:pointer; font-size:0.82rem; font-weight:600; transition:all 0.15s; }
+  .btn-primary { background:var(--accent); color:white; }
+  .btn-primary:hover { background:#6a5ee8; }
+  .btn-secondary { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
+  .btn-secondary:hover { border-color:var(--accent); color:var(--accent); }
+  .btn-sm { padding:4px 9px; font-size:0.72rem; border-radius:6px; }
+  .btn-danger { background:rgba(255,107,107,0.15); color:var(--danger); border:1px solid rgba(255,107,107,0.3); }
+  .btn-danger:hover { background:rgba(255,107,107,0.3); }
+  .btn-full { width:100%; }
+
+  /* Category list */
+  .category-list { display:flex; flex-direction:column; gap:7px; }
+  .category-row { display:flex; align-items:center; justify-content:space-between; padding:8px 10px; background:var(--surface2); border-radius:10px; border:1px solid var(--border); }
+  .cat-left { display:flex; align-items:center; gap:8px; }
+  .cat-dot { width:9px; height:9px; border-radius:50%; flex-shrink:0; }
+  .cat-name { font-size:0.82rem; font-weight:500; }
+  .cat-amount { font-size:0.88rem; font-weight:700; }
+  .cat-pct { font-size:0.68rem; color:var(--text-muted); }
+  .progress-bar { height:3px; background:var(--border); border-radius:2px; margin-top:4px; overflow:hidden; width:60px; }
+  .progress-fill { height:100%; border-radius:2px; }
+
+  /* Charts */
+  .charts-row { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .chart-controls { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:10px; }
+  .chip { padding:4px 10px; border-radius:16px; font-size:0.72rem; font-weight:600; cursor:pointer; border:1px solid var(--border); background:var(--surface2); color:var(--text-muted); transition:all 0.15s; user-select:none; }
+  .chip.active { color:white; border-color:transparent; }
+
+  /* Table */
+  .table-wrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:0.82rem; }
+  th { text-align:left; padding:9px 12px; color:var(--text-muted); font-size:0.72rem; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; border-bottom:1px solid var(--border); background:var(--surface2); }
+  td { padding:10px 12px; border-bottom:1px solid rgba(46,46,62,0.5); vertical-align:middle; }
+  tr:hover td { background:rgba(124,111,255,0.04); }
+  .desc-cell { max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .amount-cell { font-weight:700; color:var(--accent2); }
+  .cat-badge { display:inline-block; padding:3px 9px; border-radius:16px; font-size:0.7rem; font-weight:600; cursor:pointer; transition:all 0.15s; }
+  .cat-badge:hover { opacity:0.8; }
+  .date-cell { color:var(--text-muted); font-size:0.78rem; white-space:nowrap; }
+  .account-cell { color:var(--text-muted); font-size:0.75rem; max-width:100px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .no-data { text-align:center; padding:40px; color:var(--text-muted); }
+
+  /* Filter row */
+  .filter-row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  .filter-row input[type="text"] { background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:7px 11px; border-radius:8px; font-size:0.82rem; outline:none; flex:1; min-width:150px; }
+  .filter-row input:focus { border-color:var(--accent); }
+
+  /* Insights */
+  .insights-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px,1fr)); gap:12px; }
+  .insight-card { background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:14px; }
+  .insight-emoji { font-size:1.5rem; margin-bottom:6px; }
+  .insight-title { font-size:0.85rem; font-weight:700; margin-bottom:4px; }
+  .insight-body { font-size:0.78rem; color:var(--text-muted); line-height:1.5; }
+  .insights-loading { text-align:center; padding:20px; color:var(--text-muted); font-size:0.85rem; }
+
+  /* Chatbot */
+  .chat-container { display:flex; flex-direction:column; height:100%; }
+  .chat-messages { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding-bottom:8px; }
+  .chat-bubble { max-width:90%; padding:10px 13px; border-radius:12px; font-size:0.82rem; line-height:1.55; word-wrap:break-word; }
+  .chat-bubble.user { background:rgba(124,111,255,0.2); border:1px solid rgba(124,111,255,0.3); color:var(--text); align-self:flex-end; border-bottom-right-radius:4px; }
+  .chat-bubble.bot { background:var(--surface2); border:1px solid var(--border); color:var(--text); align-self:flex-start; border-bottom-left-radius:4px; }
+  .chat-bubble.typing { color:var(--text-muted); font-style:italic; }
+  .chat-input-row { display:flex; gap:8px; padding-top:10px; border-top:1px solid var(--border); flex-shrink:0; }
+  .chat-input-row input { flex:1; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:9px 12px; border-radius:8px; font-size:0.82rem; outline:none; }
+  .chat-input-row input:focus { border-color:var(--accent); }
+  .chat-suggestions { display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px; flex-shrink:0; }
+  .chat-suggestion { background:var(--surface2); border:1px solid var(--border); border-radius:14px; padding:4px 10px; font-size:0.72rem; cursor:pointer; color:var(--text-muted); transition:all 0.15s; }
+  .chat-suggestion:hover { border-color:var(--accent); color:var(--accent); }
+  .chat-welcome { text-align:center; padding:20px 10px; color:var(--text-muted); }
+  .chat-welcome .icon { font-size:2rem; margin-bottom:8px; }
+  .chat-welcome p { font-size:0.8rem; line-height:1.5; }
+
+  /* Modal */
+  .modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.7); z-index:200; align-items:center; justify-content:center; backdrop-filter:blur(4px); }
+  .modal-overlay.open { display:flex; }
+  .modal { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:24px; width:380px; max-width:95vw; }
+  .modal h3 { margin-bottom:14px; font-size:1.05rem; }
+  .modal-cats { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-bottom:14px; }
+  .modal-cat { padding:7px 10px; border-radius:8px; border:1px solid var(--border); background:var(--surface2); cursor:pointer; font-size:0.8rem; font-weight:500; text-align:center; transition:all 0.15s; }
+  .modal-cat:hover { border-color:var(--accent); color:var(--accent); }
+  .modal-cat.selected { border-color:var(--accent); background:rgba(124,111,255,0.15); color:var(--accent); }
+  .modal-actions { display:flex; gap:8px; justify-content:flex-end; }
+
+  /* Manual form */
+  .form-group { margin-bottom:12px; }
+  .form-group label { display:block; font-size:0.78rem; color:var(--text-muted); margin-bottom:4px; font-weight:600; }
+  .form-group input, .form-group select { width:100%; background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:8px 11px; border-radius:8px; font-size:0.88rem; outline:none; }
+  .form-group input:focus, .form-group select:focus { border-color:var(--accent); }
+
+  /* Toast */
+  .toast { position:fixed; bottom:20px; right:20px; background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:11px 16px; font-size:0.82rem; z-index:300; transform:translateY(80px); opacity:0; transition:all 0.3s; max-width:300px; pointer-events:none; }
+  .toast.show { transform:translateY(0); opacity:1; }
+  .toast.success { border-color:var(--success); color:var(--success); }
+  .toast.error { border-color:var(--danger); color:var(--danger); }
+
+  /* Section header */
+  .section-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+  .section-header h2 { font-size:0.95rem; font-weight:700; }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="logo">
+    <div class="logo-icon">💸</div>
+    <div class="logo-text">
+      <h1>SpendyPants</h1>
+      <p>Your money's wearing the pants now</p>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="api-badge {{ 'on' if api_key_set else 'off' }}">
+      {{ '✓ AI Active' if api_key_set else '○ AI Off' }}
+    </span>
+    <div class="month-selector">
+      <label>Month:</label>
+      <select id="monthSelect" onchange="onMonthChange()">
+        <option value="">All Time</option>
+      </select>
+    </div>
+  </div>
+</div>
+
+<!-- Layout -->
+<div class="layout">
+  <!-- Sidebar -->
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-tabs">
+      <div class="sidebar-tab active" onclick="showTab('import')">📂 Import</div>
+      <div class="sidebar-tab" onclick="showTab('breakdown')">📊 Breakdown</div>
+      <div class="sidebar-tab" onclick="showTab('chat')">🤖 AI Chat</div>
+    </div>
+
+    <!-- Import Panel -->
+    <div class="sidebar-panel active" id="panel-import">
+      <div>
+        <div class="card-title">Upload Statements</div>
+        <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
+          <input type="file" id="fileInput" accept=".pdf,.xlsx,.xls,.csv" multiple onchange="handleFileSelect(event)">
+          <div style="font-size:1.8rem;margin-bottom:6px">🗂️</div>
+          <strong>Click or drag files here</strong>
+          <p>PDF, Excel (.xlsx), or CSV</p>
+        </div>
+      </div>
+
+      <div>
+        <div class="card-title">Paste Transactions</div>
+        <div class="paste-area">
+          <textarea id="pasteText" placeholder="Paste transactions here..."></textarea>
+          <div class="paste-hint">Format: MM/DD/YYYY &nbsp; Description &nbsp; Amount<br>Example: 01/15/2025 &nbsp; Starbucks &nbsp; 6.50</div>
+          <button class="btn btn-primary btn-full" style="margin-top:8px" onclick="submitPaste()">Import Pasted Text</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="card-title">Add Manually</div>
+        <button class="btn btn-secondary btn-full" onclick="openManualModal()">+ Add Transaction</button>
+      </div>
+    </div>
+
+    <!-- Breakdown Panel -->
+    <div class="sidebar-panel" id="panel-breakdown">
+      <div class="category-list" id="categoryList">
+        <div class="no-data" style="padding:16px;font-size:0.82rem">No data for selected period</div>
+      </div>
+    </div>
+
+    <!-- Chat Panel -->
+    <div class="sidebar-panel" id="panel-chat" style="padding:14px;">
+      <div class="chat-container">
+        <div class="chat-messages" id="chatMessages">
+          <div class="chat-welcome">
+            <div class="icon">🤖</div>
+            <p>Hi! I'm your SpendyPants AI assistant. Ask me anything about your spending — I have access to your real data!</p>
+          </div>
+        </div>
+        <div class="chat-suggestions" id="chatSuggestions">
+          <div class="chat-suggestion" onclick="sendSuggestion(this)">How to save $50/month?</div>
+          <div class="chat-suggestion" onclick="sendSuggestion(this)">Where am I overspending?</div>
+          <div class="chat-suggestion" onclick="sendSuggestion(this)">Give me a budget plan</div>
+          <div class="chat-suggestion" onclick="sendSuggestion(this)">Biggest money leaks?</div>
+        </div>
+        <div class="chat-input-row">
+          <input type="text" id="chatInput" placeholder="Ask about your spending..." onkeydown="if(event.key==='Enter')sendChat()">
+          <button class="btn btn-primary" onclick="sendChat()">Send</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Resize Handle -->
+  <div class="resize-handle" id="resizeHandle"></div>
+
+  <!-- Main Content -->
+  <div class="content">
+    <!-- Totals -->
+    <div class="totals-grid">
+      <div class="total-card primary"><div class="label">Total Spending</div><div class="amount" id="totalAll">$0.00</div></div>
+      <div class="total-card secondary"><div class="label">Total (excl. Rent)</div><div class="amount" id="totalNoRent">$0.00</div></div>
+      <div class="total-card tertiary"><div class="label">Rent / Housing</div><div class="amount" id="totalRent">$0.00</div></div>
+    </div>
+
+    <!-- Charts -->
+    <div class="charts-row">
+      <div class="card">
+        <div class="section-header">
+          <h2>🥧 Breakdown (excl. Rent)</h2>
+        </div>
+        <div style="max-height:250px;display:flex;align-items:center;justify-content:center;">
+          <canvas id="pieChart"></canvas>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-header"><h2>📈 Month-over-Month</h2></div>
+        <div class="chart-controls" id="momChips"></div>
+        <canvas id="momChart" height="180"></canvas>
+      </div>
+    </div>
+
+    <!-- Insights -->
+    <div class="card" id="insightsSection" style="display:none">
+      <div class="section-header">
+        <h2>💡 AI Spending Insights</h2>
+        <button class="btn btn-secondary btn-sm" onclick="loadInsights()">Refresh</button>
+      </div>
+      <div id="insightsContent"><div class="insights-loading">Loading insights...</div></div>
+    </div>
+
+    <!-- Transactions -->
+    <div class="card">
+      <div class="section-header"><h2>🧾 Transactions</h2></div>
+      <div class="filter-row">
+        <input type="text" id="searchInput" placeholder="Search transactions..." oninput="renderTable()">
+        <select id="catFilter" onchange="renderTable()">
+          <option value="">All Categories</option>
+          {% for cat in categories %}
+          <option value="{{ cat }}">{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Description</th><th>Account</th><th>Category</th><th>Amount</th><th></th></tr></thead>
+          <tbody id="transBody"><tr><td colspan="6" class="no-data">No transactions yet — import some data to get started!</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Category Edit Modal -->
+<div class="modal-overlay" id="catModal">
+  <div class="modal">
+    <h3>✏️ Change Category</h3>
+    <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:12px" id="catModalDesc"></p>
+    <div class="modal-cats" id="catModalList"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeCatModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveCatModal()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Manual Add Modal -->
+<div class="modal-overlay" id="manualModal">
+  <div class="modal">
+    <h3>➕ Add Transaction</h3>
+    <div class="form-group"><label>Date</label><input type="date" id="manDate"></div>
+    <div class="form-group"><label>Description</label><input type="text" id="manDesc" placeholder="e.g. Starbucks"></div>
+    <div class="form-group"><label>Amount ($)</label><input type="number" id="manAmount" step="0.01" min="0" placeholder="0.00"></div>
+    <div class="form-group"><label>Category</label>
+      <select id="manCat">
+        {% for cat in categories %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="form-group"><label>Account Label</label><input type="text" id="manAccount" placeholder="e.g. Chase Sapphire"></div>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" onclick="closeManualModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitManual()">Add</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const COLORS = ['#7c6fff','#ff6b9d','#43e8c8','#ffcc55','#ff9f55','#55aaff','#b06fff','#ff6b6b','#43e8a0','#ffaa88','#88aaff','#ff88cc'];
+let allTransactions = [];
+let currentMonth = '';
+let selectedCatTxnId = null, selectedNewCat = null;
+let pieChart = null, momChart = null;
+let activeCategories = new Set();
+let chatHistory = [];
+let categories = {{ categories | tojson }};
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+async function init() {
+  await loadMonths();
+  await loadAndRender();
+  renderMomChips();
+  setupResize();
+  {% if api_key_set %}
+  document.getElementById('insightsSection').style.display = 'block';
+  loadInsights();
+  {% endif %}
+}
+
+async function loadMonths() {
+  const months = await fetch('/api/months').then(r=>r.json());
+  const sel = document.getElementById('monthSelect');
+  sel.innerHTML = '<option value="">All Time</option>';
+  months.forEach(m => {
+    const [y,mo] = m.split('-');
+    const label = new Date(y,mo-1).toLocaleString('default',{month:'long',year:'numeric'});
+    sel.innerHTML += `<option value="${m}">${label}</option>`;
+  });
+  if (months.length && !currentMonth) { sel.value = months[0]; currentMonth = months[0]; }
+}
+
+async function loadAndRender() {
+  const url = currentMonth ? `/api/transactions?month=${currentMonth}` : '/api/transactions';
+  allTransactions = await fetch(url).then(r=>r.json());
+  renderTotals(); renderCategoryList(); renderTable(); renderPieChart(); renderMomChart();
+}
+
+function onMonthChange() { currentMonth = document.getElementById('monthSelect').value; loadAndRender(); }
+
+// ─── Tabs ─────────────────────────────────────────────────────────────────────
+function showTab(name) {
+  document.querySelectorAll('.sidebar-tab').forEach((t,i) => {
+    const panels = ['import','breakdown','chat'];
+    t.classList.toggle('active', panels[i] === name);
+  });
+  document.querySelectorAll('.sidebar-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(`panel-${name}`).classList.add('active');
+}
+
+// ─── Resize handle ────────────────────────────────────────────────────────────
+function setupResize() {
+  const handle = document.getElementById('resizeHandle');
+  const sidebar = document.getElementById('sidebar');
+  let dragging = false, startX = 0, startW = 0;
+  handle.addEventListener('mousedown', e => {
+    dragging = true; startX = e.clientX; startW = sidebar.offsetWidth;
+    handle.classList.add('dragging');
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const newW = Math.min(600, Math.max(220, startW + e.clientX - startX));
+    sidebar.style.width = newW + 'px';
+  });
+  document.addEventListener('mouseup', () => {
+    dragging = false; handle.classList.remove('dragging');
+    document.body.style.userSelect = ''; document.body.style.cursor = '';
+  });
+}
+
+// ─── Totals ───────────────────────────────────────────────────────────────────
+function renderTotals() {
+  const total = allTransactions.reduce((s,t)=>s+t.amount,0);
+  const rent = allTransactions.filter(t=>t.category==='Rent/Housing').reduce((s,t)=>s+t.amount,0);
+  document.getElementById('totalAll').textContent = fmt(total);
+  document.getElementById('totalNoRent').textContent = fmt(total-rent);
+  document.getElementById('totalRent').textContent = fmt(rent);
+}
+
+// ─── Category list ────────────────────────────────────────────────────────────
+function renderCategoryList() {
+  const totals = {};
+  allTransactions.forEach(t => { totals[t.category]=(totals[t.category]||0)+t.amount; });
+  const grandTotal = Object.values(totals).reduce((s,v)=>s+v,0);
+  const sorted = Object.entries(totals).sort((a,b)=>b[1]-a[1]);
+  if (!sorted.length) {
+    document.getElementById('categoryList').innerHTML = '<div class="no-data" style="padding:16px;font-size:0.82rem">No data for selected period</div>';
+    return;
+  }
+  document.getElementById('categoryList').innerHTML = sorted.map(([cat,amt]) => {
+    const pct = grandTotal > 0 ? ((amt/grandTotal)*100).toFixed(1) : 0;
+    const color = COLORS[categories.indexOf(cat)%COLORS.length]||'#888';
+    return `<div class="category-row">
+      <div class="cat-left"><div class="cat-dot" style="background:${color}"></div>
+        <div><div class="cat-name">${cat}</div><div class="cat-pct">${pct}%</div></div>
+      </div>
+      <div style="text-align:right">
+        <div class="cat-amount">${fmt(amt)}</div>
+        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%;background:${color}"></div></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ─── Table ────────────────────────────────────────────────────────────────────
+function renderTable() {
+  const search = document.getElementById('searchInput').value.toLowerCase();
+  const catF = document.getElementById('catFilter').value;
+  let txns = allTransactions.filter(t =>
+    (!search || t.description.toLowerCase().includes(search) || t.category.toLowerCase().includes(search)) &&
+    (!catF || t.category === catF)
+  ).sort((a,b)=>b.date.localeCompare(a.date));
+
+  if (!txns.length) {
+    document.getElementById('transBody').innerHTML = `<tr><td colspan="6" class="no-data">No transactions found${search||catF?' for current filters':''}</td></tr>`;
+    return;
+  }
+  document.getElementById('transBody').innerHTML = txns.map(t => {
+    const color = COLORS[categories.indexOf(t.category)%COLORS.length]||'#888';
+    return `<tr>
+      <td class="date-cell">${formatDate(t.date)}</td>
+      <td><div class="desc-cell" title="${esc(t.description)}">${esc(t.description)}</div></td>
+      <td class="account-cell" title="${esc(t.account)}">${esc(t.account)}</td>
+      <td><span class="cat-badge" style="background:${color}22;color:${color};border:1px solid ${color}44" onclick="openCatModal('${t.id}','${esc(t.description)}','${t.category}')">${t.category} ✏️</span></td>
+      <td class="amount-cell">${fmt(t.amount)}</td>
+      <td><button class="btn btn-danger btn-sm" onclick="deleteTransaction('${t.id}')">✕</button></td>
+    </tr>`;
+  }).join('');
+}
+
+// ─── Pie chart ────────────────────────────────────────────────────────────────
+function renderPieChart() {
+  const totals = {};
+  allTransactions.filter(t=>t.category!=='Rent/Housing').forEach(t=>{ totals[t.category]=(totals[t.category]||0)+t.amount; });
+  const labels = Object.keys(totals), data = Object.values(totals);
+  const colors = labels.map(l=>COLORS[categories.indexOf(l)%COLORS.length]||'#888');
+  if (pieChart) pieChart.destroy();
+  if (!labels.length) return;
+  pieChart = new Chart(document.getElementById('pieChart').getContext('2d'), {
+    type: 'doughnut',
+    data: { labels, datasets: [{ data, backgroundColor: colors, borderColor:'#1a1a24', borderWidth:3 }] },
+    options: { responsive:true, maintainAspectRatio:true,
+      plugins: {
+        legend: { position:'right', labels:{ color:'#e8e8f0', font:{size:10}, boxWidth:10, padding:8 }},
+        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${fmt(ctx.raw)} (${((ctx.raw/ctx.dataset.data.reduce((a,b)=>a+b,0))*100).toFixed(1)}%)` }}
+      }
+    }
+  });
+}
+
+// ─── MoM chart ────────────────────────────────────────────────────────────────
+function renderMomChips() {
+  document.getElementById('momChips').innerHTML = categories.map((cat,i) => {
+    const color = COLORS[i%COLORS.length];
+    const active = activeCategories.has(cat);
+    return `<div class="chip ${active?'active':''}" style="${active?`background:${color};border-color:${color}`:''}" onclick="toggleMomCat('${cat}','${color}',this)">${cat}</div>`;
+  }).join('');
+}
+
+function toggleMomCat(cat, color, el) {
+  if (activeCategories.has(cat)) {
+    activeCategories.delete(cat); el.classList.remove('active'); el.style.background=''; el.style.borderColor='';
+  } else {
+    activeCategories.add(cat); el.classList.add('active'); el.style.background=color; el.style.borderColor=color;
+  }
+  renderMomChart();
+}
+
+async function renderMomChart() {
+  const allTxns = await fetch('/api/transactions').then(r=>r.json());
+  const months = [...new Set(allTxns.map(t=>t.date.substring(0,7)))].sort();
+  if (!months.length) { if(momChart){momChart.destroy();momChart=null;} return; }
+  const catsToShow = activeCategories.size > 0 ? [...activeCategories] : categories.slice(0,3);
+  const datasets = catsToShow.map(cat => {
+    const color = COLORS[categories.indexOf(cat)%COLORS.length]||'#888';
+    return { label:cat, data:months.map(m=>allTxns.filter(t=>t.date.startsWith(m)&&t.category===cat).reduce((s,t)=>s+t.amount,0)),
+      borderColor:color, backgroundColor:color+'22', tension:0.3, fill:false, pointBackgroundColor:color, pointRadius:4 };
+  });
+  const labels = months.map(m=>{ const[y,mo]=m.split('-'); return new Date(y,mo-1).toLocaleString('default',{month:'short',year:'2-digit'}); });
+  if (momChart) momChart.destroy();
+  momChart = new Chart(document.getElementById('momChart').getContext('2d'), {
+    type:'line', data:{labels,datasets},
+    options: { responsive:true, interaction:{mode:'index',intersect:false},
+      plugins: { legend:{labels:{color:'#e8e8f0',font:{size:10},boxWidth:10}}, tooltip:{callbacks:{label:ctx=>` ${ctx.dataset.label}: ${fmt(ctx.raw)}`}} },
+      scales: { x:{ticks:{color:'#8888a0'},grid:{color:'#2e2e3e'}}, y:{ticks:{color:'#8888a0',callback:v=>'$'+v.toFixed(0)},grid:{color:'#2e2e3e'}} }
+    }
+  });
+}
+
+// ─── Insights ────────────────────────────────────────────────────────────────
+async function loadInsights() {
+  document.getElementById('insightsContent').innerHTML = '<div class="insights-loading">🤔 Analyzing your spending...</div>';
+  const data = await fetch('/api/insights').then(r=>r.json());
+  if (!data.insights || !data.insights.length) {
+    document.getElementById('insightsContent').innerHTML = '<div class="insights-loading">Add more transactions to generate insights.</div>';
+    return;
+  }
+  document.getElementById('insightsContent').innerHTML = `<div class="insights-grid">${data.insights.map(ins=>`
+    <div class="insight-card">
+      <div class="insight-emoji">${ins.emoji||'💡'}</div>
+      <div class="insight-title">${ins.title||''}</div>
+      <div class="insight-body">${ins.body||''}</div>
+    </div>`).join('')}</div>`;
+}
+
+// ─── Chatbot ──────────────────────────────────────────────────────────────────
+async function sendChat() {
+  const input = document.getElementById('chatInput');
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = '';
+  appendChatBubble(msg, 'user');
+  const typing = appendChatBubble('Thinking...', 'bot typing');
+  try {
+    const res = await fetch('/api/chat', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({message: msg, history: chatHistory})});
+    const data = await res.json();
+    typing.remove();
+    appendChatBubble(data.reply, 'bot');
+    chatHistory.push({role:'user', content:msg}, {role:'assistant', content:data.reply});
+    if (chatHistory.length > 20) chatHistory = chatHistory.slice(-20);
+  } catch(e) {
+    typing.remove();
+    appendChatBubble('Sorry, something went wrong.', 'bot');
+  }
+}
+
+function sendSuggestion(el) {
+  document.getElementById('chatInput').value = el.textContent;
+  sendChat();
+}
+
+function appendChatBubble(text, classes) {
+  const msgs = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = `chat-bubble ${classes}`;
+  div.textContent = text;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+  return div;
+}
+
+// ─── Category Modal ───────────────────────────────────────────────────────────
+function openCatModal(id, desc, currentCat) {
+  selectedCatTxnId = id; selectedNewCat = currentCat;
+  document.getElementById('catModalDesc').textContent = desc;
+  document.getElementById('catModalList').innerHTML = categories.map(cat =>
+    `<div class="modal-cat ${cat===currentCat?'selected':''}" onclick="selectModalCat(this,'${cat}')">${cat}</div>`
+  ).join('');
+  document.getElementById('catModal').classList.add('open');
+}
+function selectModalCat(el, cat) {
+  document.querySelectorAll('.modal-cat').forEach(e=>e.classList.remove('selected'));
+  el.classList.add('selected'); selectedNewCat = cat;
+}
+function closeCatModal() { document.getElementById('catModal').classList.remove('open'); }
+async function saveCatModal() {
+  await fetch('/api/update_category',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:selectedCatTxnId,category:selectedNewCat})});
+  closeCatModal(); await loadAndRender(); showToast('Category updated!','success');
+}
+
+// ─── Manual add ───────────────────────────────────────────────────────────────
+function openManualModal() {
+  // Fix #3: always reset form to defaults
+  document.getElementById('manDate').value = new Date().toISOString().split('T')[0];
+  document.getElementById('manDesc').value = '';
+  document.getElementById('manAmount').value = '';
+  document.getElementById('manCat').selectedIndex = 0;
+  document.getElementById('manAccount').value = '';
+  document.getElementById('manualModal').classList.add('open');
+}
+function closeManualModal() { document.getElementById('manualModal').classList.remove('open'); }
+async function submitManual() {
+  const date = document.getElementById('manDate').value;
+  const desc = document.getElementById('manDesc').value.trim();
+  const amount = parseFloat(document.getElementById('manAmount').value);
+  const category = document.getElementById('manCat').value;
+  const account = document.getElementById('manAccount').value.trim() || 'Manual';
+  if (!date||!desc||isNaN(amount)||amount<=0) { showToast('Please fill all fields correctly','error'); return; }
+  await fetch('/api/add_manual',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date,description:desc,amount,category,account})});
+  closeManualModal(); await loadMonths(); await loadAndRender(); showToast('Transaction added!','success');
+}
+
+// ─── Delete ───────────────────────────────────────────────────────────────────
+async function deleteTransaction(id) {
+  if (!confirm('Delete this transaction?')) return;
+  await fetch('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
+  await loadAndRender(); showToast('Transaction deleted','success');
+}
+
+// ─── Upload / Paste ───────────────────────────────────────────────────────────
+function handleDragOver(e) { e.preventDefault(); document.getElementById('uploadZone').classList.add('drag-over'); }
+function handleDragLeave() { document.getElementById('uploadZone').classList.remove('drag-over'); }
+async function handleDrop(e) {
+  e.preventDefault(); document.getElementById('uploadZone').classList.remove('drag-over');
+  for (const f of Array.from(e.dataTransfer.files)) await uploadFile(f);
+}
+async function handleFileSelect(e) {
+  for (const f of Array.from(e.target.files)) await uploadFile(f);
+  e.target.value = '';
+}
+async function uploadFile(file) {
+  showToast(`Importing ${file.name}...`,'');
+  const fd = new FormData(); fd.append('file', file);
+  try {
+    const data = await fetch('/api/upload',{method:'POST',body:fd}).then(r=>r.json());
+    if (data.error) { showToast(`Error: ${data.error}`,'error'); return; }
+    await loadMonths(); await loadAndRender();
+    if (data.imported === 0) {
+      showToast(`⚠️ 0 transactions found in ${file.name}. The PDF format may not be supported — try pasting instead.`, 'error');
+    } else {
+      showToast(`✅ Imported ${data.imported} transactions from ${file.name}`,'success');
+    }
+  } catch(e) { showToast('Upload failed','error'); }
+}
+
+// Fix #1: Better paste feedback
+async function submitPaste() {
+  const text = document.getElementById('pasteText').value.trim();
+  if (!text) { showToast('⚠️ Please paste some transaction text first','error'); return; }
+  showToast('Processing...','');
+  try {
+    const data = await fetch('/api/paste',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})}).then(r=>r.json());
+    document.getElementById('pasteText').value = '';
+    await loadMonths(); await loadAndRender();
+    if (data.imported === 0) {
+      showToast('⚠️ No transactions found. Check format: MM/DD/YYYY Description Amount','error');
+    } else {
+      showToast(`✅ Imported ${data.imported} transaction${data.imported!==1?'s':''}!`,'success');
+    }
+  } catch(e) { showToast('Import failed','error'); }
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function fmt(n) { return '$'+parseFloat(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function formatDate(d) { const[y,m,day]=d.split('-'); return `${m}/${day}/${y}`; }
+function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+let toastTimer;
+function showToast(msg,type) {
+  const t=document.getElementById('toast'); t.textContent=msg; t.className=`toast show ${type}`;
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),4000);
+}
+
+// Close modals on overlay click
+['catModal','manualModal'].forEach(id=>document.getElementById(id).addEventListener('click',function(e){if(e.target===this)this.classList.remove('open');}));
+
+init();
+</script>
+</body>
+</html>
